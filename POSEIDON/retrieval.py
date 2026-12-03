@@ -46,7 +46,7 @@ def run_retrieval(planet, star, model, opac, data, priors, wl, P,
                   resume = False, verbose = True, sampling_target = 'parameter',
                   chem_grid = 'fastchem', N_output_samples = 1000,
                   save_ymodel = False, N_pool = 1, discard_exploration = False,
-                  n_like_max=np.inf, regenerate_only = False
+                  n_like_max=np.inf, n_networks=4, regenerate_only = False
                   ):
     '''
     ADD DOCSTRING (will hopefully be done before the heat death of the Universe)
@@ -264,7 +264,7 @@ def run_retrieval(planet, star, model, opac, data, priors, wl, P,
                             N_slice_DN, N_params, T_phot_grid, T_het_grid,
                             log_g_phot_grid, log_g_het_grid, I_phot_grid,
                             I_het_grid, y_p, F_s_obs, constant_gravity,
-                            chemistry_grid, outputfiles_basename = basename,
+                            chemistry_grid, outputfiles_basename = basename, n_networks=n_networks,
                             n_live_points = N_live, n_pool = N_pool, n_like_max = n_like_max,
                             resume = resume, verbose = verbose, discard_exploration = discard_exploration,
                             run_sampler = (not regenerate_only))
@@ -397,6 +397,9 @@ def forward_model(param_vector, planet, star, model, opac, data, wl, P, P_ref_se
     extinction_params, err_inflation_params, \
     high_res_params, surface_params = split_params(param_vector, N_params_cum)
 
+    if (np.sum(np.power(10.0, log_X_params)) >= 1.0):
+        return 0, np.full_like(wl, np.nan), None, 0
+
     vsini_value = vsini_params[0] if vsini_flag else None
     Av_value = extinction_params[0] if Av_flag else None
 
@@ -499,6 +502,9 @@ def forward_model(param_vector, planet, star, model, opac, data, wl, P, P_ref_se
                                      log_g, M_p, T_input, X_input, P_param_set,
                                      He_fraction, N_slice_EM, N_slice_DN, 
                                      constant_gravity, chemistry_grid, mu_back)
+
+        if (np.any(atmosphere['T'] <= 0.0)):
+            return 0, np.full_like(wl, np.nan), None, 0
         
         # If PT_penalty is true, then you compute the PT penalty
         # Only for Pelletier 2021 profiles
@@ -542,7 +548,7 @@ def forward_model(param_vector, planet, star, model, opac, data, wl, P, P_ref_se
                                         Av = (Av_value if (spectrum_type == 'direct_emission') else None))
 
         # Reject unphysical spectra (forced to be NaN by function above)
-        if (np.any(np.isnan(spectrum))):
+        if (np.any(~np.isfinite(spectrum))):
             
             # Quit if given parameter combination is unphysical
             return 0, spectrum, atmosphere, ln_prior_TP
@@ -786,7 +792,8 @@ def PyMultiNest_retrieval(planet, star, model, opac, data, prior_types,
                     mean = prior_ranges[parameter][0]
                     std = prior_ranges[parameter][1]
 
-                    cube[i] = mean + (std * ndtri(cube[i]))
+                    u = np.clip(cube[i], 1e-10, 1.0 - 1e-10)
+                    cube[i] = mean + (std * ndtri(u))
 
                 # Sine priors
                 elif (prior_types[parameter] == 'sine'):
@@ -1175,12 +1182,16 @@ def PyMultiNest_retrieval(planet, star, model, opac, data, prior_types,
                                                         constant_gravity, chemistry_grid)
 
         # Reject unphysical spectra (forced to be NaN by function above)
-        if (np.any(np.isnan(spectrum))):
+        if (np.any(~np.isfinite(spectrum))):
             
             # Assign penalty to likelihood => point ignored in retrieval
             loglikelihood = -1.0e100
             
             # Quit if given parameter combination is unphysical
+            return loglikelihood
+
+        if (np.any(~np.isfinite(ymodel))):
+            loglikelihood = -1.0e100
             return loglikelihood
 
         if (high_res_method is not None):
@@ -1292,6 +1303,9 @@ def PyMultiNest_retrieval(planet, star, model, opac, data, prior_types,
 
         # Add the PT penalty 
         loglikelihood += ln_prior_TP
+
+        if (not np.isfinite(loglikelihood)):
+            loglikelihood = -1.0e100
         
         return loglikelihood
     
@@ -1540,7 +1554,7 @@ def Nautilus_retrieval(planet, star, model, opac, data, prior_types,
                        N_slice_DN, N_params, T_phot_grid, T_het_grid,
                        log_g_phot_grid, log_g_het_grid, I_phot_grid,
                        I_het_grid, y_p, F_s_obs, constant_gravity,
-                       chemistry_grid, outputfiles_basename,
+                       chemistry_grid, outputfiles_basename, n_networks=4,
                        n_live_points = 400, n_pool = 1, resume = False,
                        verbose = True, discard_exploration = False,
                        n_like_max = np.inf, run_sampler = True):
@@ -1628,7 +1642,8 @@ def Nautilus_retrieval(planet, star, model, opac, data, prior_types,
                     mean = prior_ranges[parameter][0]
                     std = prior_ranges[parameter][1]
 
-                    cube[i] = mean + (std * ndtri(cube[i]))
+                    u = np.clip(cube[i], 1e-10, 1.0 - 1e-10)
+                    cube[i] = mean + (std * ndtri(u))
 
                 # Sine priors
                 elif (prior_types[parameter] == 'sine'):
@@ -1891,12 +1906,16 @@ def Nautilus_retrieval(planet, star, model, opac, data, prior_types,
                                                         constant_gravity, chemistry_grid)
 
         # Reject unphysical spectra (forced to be NaN by function above)
-        if (np.any(np.isnan(spectrum))):
+        if (np.any(~np.isfinite(spectrum))):
 
             # Assign penalty to likelihood => point ignored in retrieval
             loglikelihood = -1.0e100
 
             # Quit if given parameter combination is unphysical
+            return loglikelihood
+
+        if (np.any(~np.isfinite(ymodel))):
+            loglikelihood = -1.0e100
             return loglikelihood
 
         if (high_res_method is not None):
@@ -2009,6 +2028,9 @@ def Nautilus_retrieval(planet, star, model, opac, data, prior_types,
         # Add the PT penalty
         loglikelihood += ln_prior_TP
 
+        if (not np.isfinite(loglikelihood)):
+            loglikelihood = -1.0e100
+
         return loglikelihood
 
     # Adapt the MultiNest-style cube transform and log-likelihood functions
@@ -2055,6 +2077,7 @@ def Nautilus_retrieval(planet, star, model, opac, data, prior_types,
     # Run nautilus
     sampler = Sampler(prior_transform, loglikelihood_nautilus, n_dim = n_dims,
                       n_live = n_live_points, pool = pool, n_batch = n_batch_use,
+                      n_networks = n_networks,
                       filepath = outputfiles_basename + 'checkpoint.hdf5',
                       resume = resume)
     sampler.discard_exploration = discard_exploration
