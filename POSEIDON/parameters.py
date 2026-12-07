@@ -22,7 +22,7 @@ def assign_free_params(param_species, bulk_species, object_type, PT_profile,
                        high_res_method, alpha_high_res_option, 
                        fix_alpha_high_res, fix_W_conv_high_res, 
                        fix_beta_high_res, fix_Delta_phi_high_res,
-                       vsini, Av,
+                       vsini, Av, alpha_ext,
                        lognormal_logwidth_free,
                        surface_components, surface_model, surface_percentage_option,
                        thermal, reflection):
@@ -1058,6 +1058,9 @@ def assign_free_params(param_species, bulk_species, object_type, PT_profile,
     if Av:
         params += ['Av']
         N_extinction_params = 1
+        if alpha_ext:
+            params += ['alpha_ext']
+            N_extinction_params = 2
     else:
         N_extinction_params = 0
 

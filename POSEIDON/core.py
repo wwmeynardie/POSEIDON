@@ -410,7 +410,7 @@ def define_model(model_name, bulk_species, param_species,
                  high_res_method = None, alpha_high_res_option = 'log',
                  fix_alpha_high_res = False, fix_W_conv_high_res = False, 
                  fix_beta_high_res = True, fix_Delta_phi_high_res = True,
-                 vsini = False, Av=False,
+                 vsini = False, Av=False, alpha_ext=False,
                  lognormal_logwidth_free = False,
                  surface_components = [], surface_model = 'gray',
                  surface_percentage_option = 'linear', surface_percentage_apply_to = 'models'):
@@ -725,7 +725,7 @@ def define_model(model_name, bulk_species, param_species,
                                                             high_res_method, alpha_high_res_option,
                                                             fix_alpha_high_res, fix_W_conv_high_res, 
                                                             fix_beta_high_res, fix_Delta_phi_high_res,
-                                                            vsini, Av,
+                                                            vsini, Av, alpha_ext,
                                                             lognormal_logwidth_free,
                                                             surface_components, surface_model, 
                                                             surface_percentage_option,
@@ -779,7 +779,7 @@ def define_model(model_name, bulk_species, param_species,
              'high_res_method': high_res_method,
              'high_res_param_names': high_res_param_names,
              'vsini' : vsini,
-             'Av' : Av,
+             'Av' : Av, 'alpha_ext' : alpha_ext,
              'lognormal_logwidth_free' : lognormal_logwidth_free,
              'surface_param_names': surface_param_names, 
              'surface_components': surface_components,
@@ -1318,7 +1318,7 @@ def compute_spectrum(planet, star, model, atmosphere, opac, wl,
                      disable_continuum = False, suppress_print = False,
                      Gauss_quad = 2, use_photosphere_radius = True,
                      device = 'cpu', y_p = np.array([0.0]),
-                     return_albedo = False, vsini = None, epsilon = 0.6, Av=None,
+                     return_albedo = False, vsini = None, epsilon = 0.6, Av=None, alpha_ext=1.61,
                      kappa_contributions = [],cloud_properties_contributions = []):
     '''
     Calculate extinction coefficients, then solve the radiative transfer 
@@ -2145,7 +2145,7 @@ def compute_spectrum(planet, star, model, atmosphere, opac, wl,
         spectrum = rotational_broadening(wl, spectrum, vsini, epsilon)
 
     if (Av is not None):
-        spectrum = apply_extinction(wl, spectrum, Av)
+        spectrum = apply_extinction(wl, spectrum, Av, alpha_ext)
         
     # Write spectrum to file
     if (save_spectrum == True):
@@ -2520,6 +2520,7 @@ def set_priors(planet, star, model, data, prior_types = {}, prior_ranges = {}):
                              'delta_rel_3': [-100, 100],
                              'vsini' : [0, 50], # km/s
                              'Av' : [0, 10], # mag
+                             'alpha_ext' : [1.4, 2.4],
                              'b': [np.log10(0.001*np.min(err_data**2)),
                                    np.log10(100.0*np.max(err_data**2))],
                              'x_tol': [0.05, 1.0],
@@ -2907,27 +2908,42 @@ def rotational_broadening(wl, flux, vsini, epsilon):
 
     return flux_broadened
 
-def apply_extinction(wl, flux, Av, Rv=3.1):
+def apply_extinction(wl, flux, Av, alpha_ext = 1.61, Rv = 3.1):
     '''
-    Apply interstellar extinction to a spectrum evaluated on a wavelength
-    grid that is uniformly sampled in log(wavelength) -- i.e. a constant
-    spectral resolution grid such as that produced by wl_grid_constant_R.
+    Apply interstellar extinction using a K-band-normalised near-IR power law
+
+    Normalising at 2.2 um follows Nishiyama+09 (A_lambda/A_Ks = 1) and anchors
+    Av to the highest-SNR region of a 1-2.5 um PRISM spectrum, which keeps Av
+    and alpha_ext from being forced to covary. Note that A_K/A_V deliberately
+    uses the Cardelli exponent 1.61 rather than alpha_ext: tying the
+    normalisation to the retrieved slope would make A_K/A_V vary with
+    alpha_ext and reintroduce that covariance.
+
+    NOTE: 1-2.5 um data constrains A_K = Av*(A_K/A_V) and alpha_ext. A_V is
+    A_K divided by the assumed Rv -- there is no V-band constraint in the data.
+    Quote Rv alongside any A_V; A_K is invariant to this choice.
 
     Args:
         wl (np.array of float):
-            Wavelength grid (um), uniformly spaced in log(wl).
+            Wavelength grid (um).
         flux (np.array of float):
             Spectrum evaluated on the wl grid (same length as wl).
         Av (float):
-            Interstellar extinction in magnitudes at V-band (0.55 um).
+            Extinction in magnitudes at V-band (0.55 um), given Rv.
+        alpha_ext (float):
+            Near-IR extinction power-law index (Cardelli+89: 1.61;
+            Nishiyama+09: ~2.0; Wang & Chen 2019: 2.07).
         Rv (float):
-            Ratio of total to selective extinction (A_V / E(B-V)).
+            Ratio of total to selective extinction (A_V / E(B-V)). Sets the
+            V-band tie-point only; does not affect the 1-2.5 um shape.
 
     Returns:
         flux_extincted (np.array of float):
             Extincted spectrum, sampled on the same wl grid.
     '''
-    a_lam = Av * (0.574*((1/wl)**1.61) - ((0.527 * (1/wl)**1.61)/Rv) )  # extinction law from Cardelli+89
+    AK_AV = (0.574 - 0.527/Rv) * (1/2.2)**1.61   # Cardelli+89 IR law at 2.2 um
+
+    a_lam = Av * AK_AV * (wl/2.2)**(-alpha_ext)
     flux_extincted = flux*10**( - 0.4*a_lam)
 
     return flux_extincted

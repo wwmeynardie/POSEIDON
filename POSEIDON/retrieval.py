@@ -376,6 +376,7 @@ def forward_model(param_vector, planet, star, model, opac, data, wl, P, P_ref_se
     high_res_method = model['high_res_method']
     vsini_flag = model['vsini']
     Av_flag = model['Av']
+    alpha_ext_flag = model['alpha_ext']
 
     # Unpack planet and star properties
     R_p = planet['planet_radius']
@@ -402,6 +403,7 @@ def forward_model(param_vector, planet, star, model, opac, data, wl, P, P_ref_se
 
     vsini_value = vsini_params[0] if vsini_flag else None
     Av_value = extinction_params[0] if Av_flag else None
+    alpha_ext_value = (extinction_params[1] if (Av_flag and alpha_ext_flag) else 1.61)
 
     # If the atmosphere is disabled
     if ((disable_atmosphere == True) and ('transmission' in spectrum_type)):
@@ -545,7 +547,8 @@ def forward_model(param_vector, planet, star, model, opac, data, wl, P, P_ref_se
             spectrum = compute_spectrum(planet, star, model, atmosphere, opac, wl,
                                         spectrum_type, y_p = y_p,
                                         vsini = (vsini_value if (spectrum_type == 'direct_emission') else None),
-                                        Av = (Av_value if (spectrum_type == 'direct_emission') else None))
+                                        Av = (Av_value if (spectrum_type == 'direct_emission') else None),
+                                        alpha_ext = (alpha_ext_value if (spectrum_type == 'direct_emission') else None))
 
         # Reject unphysical spectra (forced to be NaN by function above)
         if (np.any(~np.isfinite(spectrum))):
